@@ -32,7 +32,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 CONFIG = {
     "port": os.environ.get("MCP_PORT", "51516"),
     "image": os.environ.get("REGRESS_IMAGE",
-                            "/mnt/f/claude/liver_L002_1_20x_42841_11994_7.0_biref_003.ome.tif"),
+                            "/mnt/h/hclaude/JOVE/liver_L002_1_20x_42841_11994_7.0_biref_003.ome.tif"),
     "workdir": os.environ.get("REGRESS_DIR", os.path.expanduser("~/tmequant-regress")),
     "qupath_log": os.environ.get("REGRESS_QUPATH_LOG",
                                  os.path.expanduser("~/tmequant-regress/qupath.out")),
