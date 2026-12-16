@@ -143,7 +143,11 @@ public final class FiberSocketClient {
             out.flush();
 
             String json = readLengthPrefixedString(in);
-            return GSON.fromJson(json, AnalyzeResponse.class);
+            AnalyzeResponse resp = GSON.fromJson(json, AnalyzeResponse.class);
+            if (resp != null && !resp.ok && FIRE_NOT_INSTALLED.equals(resp.errorCode)) {
+                throw new FireNotInstalledException(resp.error);
+            }
+            return resp;
         }
     }
 
@@ -193,7 +197,11 @@ public final class FiberSocketClient {
             out.writeInt(png.length);
             out.write(png);
             out.flush();
-            return GSON.fromJson(readLengthPrefixedString(in), GridSearchResponse.class);
+            GridSearchResponse resp = GSON.fromJson(readLengthPrefixedString(in), GridSearchResponse.class);
+            if (resp != null && !resp.ok && FIRE_NOT_INSTALLED.equals(resp.errorCode)) {
+                throw new FireNotInstalledException(resp.error);
+            }
+            return resp;
         }
     }
 
@@ -228,11 +236,24 @@ public final class FiberSocketClient {
     // JSON data model (matches fiber_socket_server.py responses)
     // ------------------------------------------------------------------
 
+    /** {@code error_code} of a request that needs FIRE when the server has none. */
+    public static final String FIRE_NOT_INSTALLED = "fire_not_installed";
+
+    /** The server cannot run FIRE at all, so retrying or skipping a tile cannot help. */
+    public static final class FireNotInstalledException extends RuntimeException {
+        FireNotInstalledException(String message) {
+            super(message);
+        }
+    }
+
     /** Response to PING____. */
     public static final class PingResponse {
         public boolean ok;
         public String backend;
         public Boolean tacs;
+        public Boolean fire;  // null from servers that predate the field: treat as available
+        @SerializedName("fire_reason")
+        public String fireReason;
         public String reason; // why backend is synthetic, if so
     }
 
@@ -241,6 +262,8 @@ public final class FiberSocketClient {
         public boolean ok;
         public String backend;
         public String error;
+        @SerializedName("error_code")
+        public String errorCode;
         public String reason; // why backend is synthetic, if so
 
         @SerializedName("n_fibers")
@@ -292,6 +315,8 @@ public final class FiberSocketClient {
     public static final class GridSearchResponse {
         public boolean ok;
         public String error;
+        @SerializedName("error_code")
+        public String errorCode;
         public boolean supervised;
 
         @SerializedName("n_combos")

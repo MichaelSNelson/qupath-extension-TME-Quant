@@ -176,8 +176,10 @@ pacman -Su
 You already copied `fiber_socket_bridge` to `F:\CTFireTest\fiber_socket_bridge`.
 Two more things:
 
-### 2a. Copy the pipeline code (`tme-quant`)
-The server needs the FIRE pipeline, which lives in a folder called **`tme-quant`**.
+### 2a. Copy the pipeline code (`tme-quant`) - optional
+The **FIRE** tracer needs the FIRE pipeline, which lives in a folder called **`tme-quant`**.
+Without it the server still runs the **Flow** and **Centerline** tracers; skip this step if you
+only need those. You can add it later: put the folder in place and start the server again.
 - Find your `TMEQuant_fire_only.zip`, right-click ▸ **Extract All**.
 - Inside the extracted files you'll find a folder named **`tme-quant`**
   (it contains `src`, `tests`, `examples`).

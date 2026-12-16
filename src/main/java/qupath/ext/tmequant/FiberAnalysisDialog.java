@@ -288,6 +288,8 @@ public final class FiberAnalysisDialog {
     private Label runStatusBar; // prominent progress/ETA line right above the Add-to-image button
     private Label tuneFeedback; // local result line under the Calibrate/Suggest buttons
     private Button suggestBtn;
+    private javafx.scene.control.TitledPane tunePane;
+    private Label fireNote;
     private Button previewBtn;
     private Button addBtn;
 
@@ -1135,6 +1137,14 @@ public final class FiberAnalysisDialog {
         rememberCombo(tracerCombo, FiberSocketPreferences.tracerProperty());
         rememberPerUnit(flowParallelSpinner, FiberSocketPreferences.flowParallelProperty());
         t2.addRow(r2++, lbl("Tracer"), tracerCombo);
+        fireNote = new Label("FIRE is not installed on the fiber server, so the FIRE tracer and "
+                + "parameter tuning are not shown and the FIRE settings below have no effect. "
+                + "Flow and Centerline work as usual.");
+        fireNote.setWrapText(true);
+        fireNote.setStyle("-fx-font-size: 11; -fx-text-fill: -fx-accent;");
+        fireNote.setVisible(false);
+        fireNote.setManaged(false);
+        t2.add(fireNote, 0, r2++, 2, 1);
         javafx.scene.control.Label flowParLbl = unitLbl("Parallel fiber distance (%s)");
         t2.addRow(r2++, flowParLbl, flowParallelSpinner);
         // Only meaningful for the flow tracer; grey it out otherwise rather than hide it, so the
@@ -1485,8 +1495,7 @@ public final class FiberAnalysisDialog {
         tuneFeedback.setVisible(false);
         VBox tuneBox = new VBox(8, tuneInstr, tuneGrid, suggestRow, testExportRow, tuneFeedback);
         tuneBox.setPadding(new Insets(6));
-        javafx.scene.control.TitledPane tunePane =
-                new javafx.scene.control.TitledPane("Parameter tuning (Suggest)", tuneBox);
+        tunePane = new javafx.scene.control.TitledPane("Parameter tuning (Suggest)", tuneBox);
         tunePane.setExpanded(false);
 
         // --- Output options: everything that changes what "Apply to chosen area" does, grouped with the
@@ -1628,6 +1637,7 @@ public final class FiberAnalysisDialog {
         // smoothing, both thresholds, two-pass + ridge) over the fresh, stats-derived defaults.
         restoreLastSettingsIfMatch();
         stage.show();
+        applyServerCapabilities();
         // The ② form (t2) has HGrow ALWAYS and the preview column is fixed-width; on the very first
         // layout pass a control's not-yet-skinned preferred width can over-claim the form column,
         // squishing the preview until the first interaction forces a re-layout. Force that re-layout
@@ -2258,6 +2268,50 @@ public final class FiberAnalysisDialog {
         sp.getValueFactory().setValue(v);
         var conv = sp.getValueFactory().getConverter();
         sp.getEditor().setText(conv != null ? conv.toString(v) : Double.toString(v));
+    }
+
+    /**
+     * Asks the fiber server what it can run and hides what it cannot: without FIRE, the FIRE
+     * tracer and the FIRE-only tuning section; without TACS support, the TACS option. No reply,
+     * or a server that does not report these, leaves the dialog unchanged.
+     */
+    private void applyServerCapabilities() {
+        String host = FiberSocketPreferences.getHost();
+        int port = FiberSocketPreferences.getPort();
+        Thread t = new Thread(() -> {
+            FiberSocketClient.PingResponse resp;
+            try {
+                resp = new FiberSocketClient(host, port, 2000, 2000).ping();
+            } catch (Exception ex) {
+                logger.debug("Fiber server capability check failed: {}", ex.getMessage());
+                return;
+            }
+            if (resp == null) {
+                return;
+            }
+            boolean noFire = Boolean.FALSE.equals(resp.fire);
+            boolean noTacs = Boolean.FALSE.equals(resp.tacs);
+            Platform.runLater(() -> {
+                if (noFire) {
+                    if (TRACER_FIRE.equals(tracerCombo.getValue())) {
+                        tracerCombo.setValue(TRACER_FLOW);
+                    }
+                    tracerCombo.getItems().remove(TRACER_FIRE);
+                    fireNote.setVisible(true);
+                    fireNote.setManaged(true);
+                    tunePane.setVisible(false);
+                    tunePane.setManaged(false);
+                }
+                if (noTacs) {
+                    tacsCheck.setSelected(false);
+                    tacsCheck.setDisable(true);
+                    tacsCheck.setText("Classify TACS relative to a boundary (needs the FIRE install "
+                            + "on the fiber server)");
+                }
+            });
+        }, "tmequant-capabilities");
+        t.setDaemon(true);
+        t.start();
     }
 
     private static final String PRESET_CUSTOM = "Custom";
@@ -3240,7 +3294,11 @@ public final class FiberAnalysisDialog {
                     }
                 });
             } catch (Exception ex) {
-                logger.error("Preview failed", ex);
+                if (ex instanceof FiberSocketClient.FireNotInstalledException) {
+                    logger.warn("Preview stopped: {}", ex.getMessage());
+                } else {
+                    logger.error("Preview failed", ex);
+                }
                 previewLog.line("Preview FAILED: " + ex.getMessage());
                 fail("Preview failed: " + ex.getMessage());
             } finally {
@@ -4172,6 +4230,9 @@ public final class FiberAnalysisDialog {
                             srv.close();
                         }
                         break;
+                    } catch (FiberSocketClient.FireNotInstalledException ex) {
+                        prog.error(si, ex.getMessage());
+                        throw ex; // the same for every image: stop the batch here
                     } catch (Exception ex) {
                         prog.error(si, ex.getMessage());
                         logger.error("Batch analyze failed for {}", nm, ex);
@@ -4200,7 +4261,11 @@ public final class FiberAnalysisDialog {
                             + "refresh the open image if it was one of them.");
                 });
             } catch (Exception ex) {
-                logger.error("Batch analysis failed", ex);
+                if (ex instanceof FiberSocketClient.FireNotInstalledException) {
+                    logger.warn("Batch analysis stopped: {}", ex.getMessage());
+                } else {
+                    logger.error("Batch analysis failed", ex);
+                }
                 runLog.line("BATCH FAILED: " + ex.getMessage());
                 Platform.runLater(() -> {
                     summary.setText("Failed: " + ex.getMessage());
@@ -5549,6 +5614,9 @@ public final class FiberAnalysisDialog {
                 // A worker's failure arrives wrapped; report the cause, not the wrapper.
                 Throwable cause = ex instanceof java.util.concurrent.ExecutionException
                         && ex.getCause() != null ? ex.getCause() : ex;
+                if (cause instanceof FiberSocketClient.FireNotInstalledException fire) {
+                    throw fire;
+                }
                 resp = null;
                 logger.warn("  tile {}/{} read/IO error: {}", t + 1, tiles.size(),
                         cause.getMessage());
@@ -7253,7 +7321,11 @@ public final class FiberAnalysisDialog {
                     }
                 });
             } catch (Exception ex) {
-                logger.error("Apply to chosen area failed", ex);
+                if (ex instanceof FiberSocketClient.FireNotInstalledException) {
+                    logger.warn("Apply to chosen area stopped: {}", ex.getMessage());
+                } else {
+                    logger.error("Apply to chosen area failed", ex);
+                }
                 // Drop the transient overlay, but persist the tiles that DID finish as raw
                 // objects (one bulk add) so the user can see how far the run got.
                 final List<FiberSocketClient.Fiber> partial = new ArrayList<>(liveAcc);

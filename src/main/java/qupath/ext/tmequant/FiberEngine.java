@@ -354,6 +354,8 @@ public final class FiberEngine {
             try {
                 resp = detectTile(client, server, tl, t, channel, d, detMeta, backend,
                         normLoNative, serverNormHiNative, restrictRoi);
+            } catch (FiberSocketClient.FireNotInstalledException ex) {
+                throw ex;
             } catch (Exception ex) {
                 resp = null;
                 logger.warn("  tile {}/{} read/IO error: {}", t + 1, tiles.size(), ex.getMessage());

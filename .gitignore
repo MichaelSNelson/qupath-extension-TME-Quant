@@ -45,6 +45,7 @@ CLAUDE.md
 venv*/
 .venv*/
 .tmequant_setup_ok
+.tmequant_fire_ok
 roundtrip_overlay.png
 
 # The FIRE pipeline is obtained separately and must NOT be committed here

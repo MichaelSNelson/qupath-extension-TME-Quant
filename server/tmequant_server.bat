@@ -45,9 +45,9 @@ if not exist "%HERE%tmequant_boot.sh" (
 )
 if not exist "%HERE%..\tme-quant" (
     echo.
-    echo WARNING: ..\tme-quant not found next to fiber_socket_bridge.
-    echo          The server needs the tme-quant pipeline folder as a sibling
-    echo          ^(e.g. D:\...\tmequant\tme-quant^). Setup will stop if it is missing.
+    echo NOTE: ..\tme-quant not found next to fiber_socket_bridge, so FIRE will not be
+    echo       available. The Flow and Centerline tracers work without it. To add FIRE,
+    echo       put the tme-quant folder there ^(e.g. D:\...\tmequant\tme-quant^).
     echo.
 )
 

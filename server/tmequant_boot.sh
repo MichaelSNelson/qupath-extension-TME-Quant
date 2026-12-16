@@ -20,6 +20,18 @@ pause_close() {
     read _ || true
 }
 
+# The tme-quant folder may have been added after a setup without it: if FIRE does not load yet,
+# run setup again so its engine gets built.
+if [ -f .tmequant_setup_ok ] && [ ! -f .tmequant_fire_ok ] && [ -d "../tme-quant/src/ctfire_py" ]; then
+    # shellcheck disable=SC1091
+    source ./venv_common.sh
+    if PYTHONPATH="../tme-quant/src:../tme-quant/src/tme_quant/src" "$VENV_PY" \
+            -c "import ctfire_py.fiber_backend" >/dev/null 2>&1; then
+        touch .tmequant_fire_ok
+    else
+        rm -f .tmequant_setup_ok
+    fi
+fi
 if [ ! -f .tmequant_setup_ok ]; then
     echo "==================================================================="
     echo " First-time setup: downloading packages + building the FIRE engine."

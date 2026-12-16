@@ -85,9 +85,11 @@ the **Install** and **Use** sections below, or see the full
 2. **The extension jar** (this repo's release) — installed in QuPath.
 3. **The FIRE server** — a Python environment that runs the fiber pipeline. On Windows this uses
    **MSYS2 UCRT64**; the included `server/tmequant_server.bat` automates the whole setup.
-4. **The TMEQuant FIRE pipeline** (`tme-quant`) — obtained separately (it is **not** redistributed
-   here; see [Acknowledgements](#acknowledgements-and-citations)). Place it next to the server
-   scripts as described below.
+4. **Optional: the TMEQuant FIRE pipeline** (`tme-quant`), needed only for the **FIRE** tracer,
+   **Suggest parameters** and **TACS** classification. It is obtained separately (it is **not**
+   redistributed here; see [Acknowledgements](#acknowledgements-and-citations)). Without it the
+   server runs the **Flow** and **Centerline** tracers. Place it next to the server scripts as
+   described below.
 
 </details>
 
@@ -104,11 +106,12 @@ the **Install** and **Use** sections below, or see the full
 |---|---|---|
 | A | **Extension jar** (`qupath-extension-tme-quant-<version>-all.jar`) | [Releases](https://github.com/MichaelSNelson/qupath-extension-TME-Quant/releases/latest) |
 | B | **Server scripts** (`tmequant-server-<version>.zip`) | [Releases](https://github.com/MichaelSNelson/qupath-extension-TME-Quant/releases/latest) (or the [`server/`](server/) folder of this repo) |
-| C | **FIRE pipeline** (`tme-quant` / `TMEQuant_fire_only.zip`) | **Obtain from the maintainer** — it is *not* redistributed in this repo (the `tme-quant` package and the compiled CT-FIRE backend carry their own terms; see [Acknowledgements](#acknowledgements-and-citations)). Request it via this repo's [Issues](https://github.com/MichaelSNelson/qupath-extension-TME-Quant/issues) or your TMEQuant/LOCI contact. |
+| C | **Optional: FIRE pipeline** (`tme-quant` / `TMEQuant_fire_only.zip`) | **Obtain from the maintainer** — it is *not* redistributed in this repo (the `tme-quant` package and the compiled CT-FIRE backend carry their own terms; see [Acknowledgements](#acknowledgements-and-citations)). Request it via this repo's [Issues](https://github.com/MichaelSNelson/qupath-extension-TME-Quant/issues) or your TMEQuant/LOCI contact. |
 
-> Item **C** is the one external dependency you can't download from this repo. Get it before
-> starting — the server won't run without it (the setup script checks for it and tells you if
-> it's missing).
+> Item **C** is the one dependency you can't download from this repo. Without it the server runs
+> the **Flow** and **Centerline** tracers, and the dialog hides FIRE, **Suggest parameters** and
+> TACS. Add it any time: put the folder in place and start the server again, and setup builds
+> FIRE.
 
 ### 1. Install the extension in QuPath
 Take the jar (**A**) and **drag it onto the QuPath window** (or copy it into your QuPath
@@ -203,12 +206,15 @@ A complete walkthrough of every control is in
   first start takes ~30–40 s while the C++ backend loads). Start `tmequant_server.bat`, wait for
   the "listening" banner, then retry.
 - **`backend = synthetic`** (from *Ping fiber server*, or a warning when the dialog opens) — the
-  real FIRE backend didn't load, so you're on an OpenCV fallback and the FIRE parameters have no
-  effect. Run `server/diagnose_backend.sh` (then `build_backend.sh` + `setup_fire_server.sh`).
+  server's analysis libraries (numpy, scipy, scikit-image) didn't load, so you're on a test
+  fallback and no setting has any effect. Run `server/setup_fire_server.sh` again and read its
+  messages.
+- **FIRE is missing from the Tracer list** (with a note under it) — the server has no FIRE: the
+  `tme-quant` folder is missing, or its engine did not build. Flow and Centerline work. *Ping fiber
+  server* says why. To add FIRE, put `tme-quant` next to `fiber_socket_bridge` and restart the
+  server; if it still does not load, run `server/diagnose_backend.sh`.
 - **"The syntax of the command is incorrect." / window closes instantly** — make sure you have the
   latest `tmequant-server-<version>.zip` from Releases (older batch files had this bug).
-- **Setup stops complaining about `tme-quant`** — the FIRE pipeline folder is missing; put it next
-  to `fiber_socket_bridge` as `tme-quant` (with the hyphen).
 - **Fibers look scrambled / all horizontal** — make sure the server is the current build; older
   backends mis-handled non-square tiles.
 - **Preview is cropped to a small region** — that's the tuning region. Tick **Use whole image** or
@@ -299,8 +305,8 @@ reuses, come from other projects — please credit them.
 The FIRE pipeline (`tme-quant`), the compiled CT-FIRE backend (`*.pyd`/`*.so`), **CurveLab**
 (FDCT) and **FFTW** are **not** included in this repo and carry their own licenses — notably
 **CurveLab is restricted to non-commercial/academic use and cannot be redistributed**. Obtain and
-accept those licenses separately. This extension uses the FIRE-only path, which does **not**
-require CurveLab.
+accept those licenses separately. This extension never uses CurveLab: FIRE runs without it, and
+the Flow and Centerline tracers need neither CurveLab nor `tme-quant`.
 
 </details>
 

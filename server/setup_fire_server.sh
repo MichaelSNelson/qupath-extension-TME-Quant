@@ -51,18 +51,31 @@ source "$HERE/venv_common.sh"
 ensure_venv
 echo -n "-- venv Python: "; "$VENV_PY" --version
 
-# 3. Locate the tme-quant repo (default: F:\CTFireTest\tme-quant == sibling of
-#    this folder). Override by exporting TMEQUANT_REPO before running.
-REPO="${TMEQUANT_REPO:-$(cd "$HERE/.." && pwd)/tme-quant}"
-if [[ ! -d "$REPO/src/ctfire_py" ]]; then
-  echo "ERROR: tme-quant repo not found at: $REPO"
-  echo "Copy the 'tme-quant' folder to F:\\CTFireTest\\tme-quant (so it sits next"
-  echo "to fiber_socket_bridge), or export TMEQUANT_REPO=/f/path/to/tme-quant."
+# 3. Check the packages the Flow and Centerline tracers need (always required).
+echo "-- Checking the Flow and Centerline packages ..."
+if ! "$VENV_PY" -c "import numpy, scipy.ndimage, skimage.feature, skimage.filters, skimage.morphology, PIL"; then
+  echo "ERROR: numpy, scipy, scikit-image or Pillow did not import in $VENV_PY."
   exit 1
 fi
-echo "-- Using repo: $REPO"
+echo "   Flow and Centerline: OK"
 
-# 4. Validate every import the server touches, including the real C++ backend.
+# 4. FIRE is optional. It needs the tme-quant folder (default: F:\CTFireTest\tme-quant ==
+#    sibling of this folder; override by exporting TMEQUANT_REPO) and its compiled engine.
+REPO="${TMEQUANT_REPO:-$(cd "$HERE/.." && pwd)/tme-quant}"
+if [[ ! -d "$REPO/src/ctfire_py" ]]; then
+  echo
+  echo "-- FIRE is not installed: no tme-quant folder at $REPO"
+  echo "   The server will run the Flow and Centerline tracers. To add FIRE later, copy the"
+  echo "   'tme-quant' folder there (or export TMEQUANT_REPO) and run this script again."
+  echo
+  echo "== Setup complete (Flow and Centerline). =="
+  echo "Start the server with:   ./start_fire_server.sh"
+  exit 0
+fi
+echo "-- Using repo: $REPO"
+rm -f "$HERE/.tmequant_fire_ok"
+
+# 5. Validate every import FIRE needs, including the compiled C++ engine.
 #    If the (prebuilt) backend fails to load -- which happens when it was
 #    compiled against different library versions than this machine has -- rebuild
 #    it from source automatically, then re-validate. Testers run ONE command.
@@ -75,10 +88,8 @@ try:
 except Exception as e:
     print("   backend load failed:", repr(e))
     sys.exit(2)
-import tme_quant
-from tme_quant.tme_analysis.pipelines.curvealign_ctfireMode_pipeline import (
-    curvealign_ctfire_mode_pipeline,
-)
+from ctfire_py.fire_2d_angle import fire_2d_angle
+from pycurvelets.get_fire import DEFAULT_CTFIRE_PARAMS
 print("   fiber_backend:", fb.__file__)
 print("   ALL IMPORTS OK -- real FIRE backend loaded")
 PYEOF
@@ -99,13 +110,18 @@ if ! validate_backend; then
   echo "-- Re-validating after rebuild ..."
   if ! validate_backend; then
     echo
-    echo "ERROR: backend still not loading after rebuild."
-    echo "Run ./diagnose_backend.sh and share the output."
-    exit 2
+    echo "-- FIRE could not be installed: its engine still does not load after the rebuild."
+    echo "   The server will run the Flow and Centerline tracers without it. To fix FIRE,"
+    echo "   run ./diagnose_backend.sh and share the output."
+    echo
+    echo "== Setup complete (Flow and Centerline; FIRE not installed). =="
+    echo "Start the server with:   ./start_fire_server.sh"
+    exit 0
   fi
 fi
 
+touch "$HERE/.tmequant_fire_ok"
 echo
-echo "== Setup complete. =="
+echo "== Setup complete (Flow, Centerline and FIRE). =="
 echo "Start the server with:   ./start_fire_server.sh"
 echo "Smoke-test it with:      ./test_fire_server.sh   (in a second UCRT64 shell)"

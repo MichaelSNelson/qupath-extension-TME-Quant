@@ -1,5 +1,32 @@
 # Changelog
 
+## 0.2.9
+
+**FIRE is optional: the server runs the Flow and Centerline tracers without it.** Until now the
+fiber server worked only when the FIRE pipeline (`tme-quant`) and its compiled engine loaded;
+otherwise every tracer fell back to a test detector that does not find real fibers. Flow and
+Centerline never used FIRE: they need only numpy, scipy, scikit-image and Pillow. The server now
+starts with them whenever those packages are present, and reports whether FIRE is installed. On a
+768 px liver tile both tracers return the same fibers with and without FIRE installed.
+
+Without FIRE:
+- the dialog leaves FIRE out of the **Tracer** list (switching to Flow if FIRE was selected), hides
+  **Parameter tuning (Suggest)**, disables **Classify TACS** (it also needs `tme-quant`), and says
+  so in a note under the Tracer;
+- a run that still asks for FIRE (from a loaded settings file or the scripting API) stops with
+  "FIRE is not installed on this fiber server ..." instead of skipping every tile; nothing is added;
+- **Self-test fiber engine** tests with Flow; **Ping fiber server** says FIRE is not installed and why;
+- the setup scripts finish with Flow and Centerline when the `tme-quant` folder is missing or its
+  engine does not build, and build FIRE the next time the server starts after the folder is added.
+
+**CurveLab is not used.** The licensed curvelet library was never needed: the dialog always turns
+off CT-FIRE's curvelet step, and FIRE itself does not use it.
+
+With FIRE installed nothing changes (regression suite 10/10, same results as 0.2.8). The server's
+startup no longer imports tme-quant's CurveAlign pipeline module, which it never called.
+
+**Update the server:** copy the Python files and scripts from `server/` and restart it.
+
 ## 0.2.8
 
 **The FIRE worker returns the same fibers as the in-process path.** FIRE normally runs in a

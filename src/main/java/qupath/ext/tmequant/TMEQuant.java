@@ -161,6 +161,8 @@ public final class TMEQuant {
                 logger.info("TME-Quant: region ({},{}) {}x{} -> {} {}", rx, ry, rw, rh, objects.size(),
                         p.createDetections ? "detections" : "annotations");
             }
+        } catch (FiberSocketClient.FireNotInstalledException ex) {
+            throw new RuntimeException("TME-Quant fiber detection failed: " + ex.getMessage(), ex);
         } catch (Exception ex) {
             throw new RuntimeException("TME-Quant fiber detection failed: " + ex.getMessage()
                     + " — is the FIRE server running? (Extensions ▸ TME Quant ▸ Ping fiber server)",

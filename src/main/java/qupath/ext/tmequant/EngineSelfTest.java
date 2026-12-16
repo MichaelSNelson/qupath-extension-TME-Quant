@@ -46,15 +46,17 @@ final class EngineSelfTest {
     static void run(QuPathGUI qupath) {
         String host = FiberSocketPreferences.getHost();
         int port = FiberSocketPreferences.getPort();
-        Dialogs.showInfoNotification(NAME, "Testing the fiber engine… (this runs one small FIRE "
-                + "analysis; the first call can take ~30 s while the backend loads).");
+        Dialogs.showInfoNotification(NAME, "Testing the fiber engine… (this runs one small "
+                + "analysis; the first call can take ~30 s while the server loads).");
         new Thread(() -> {
             try {
                 BufferedImage test = syntheticFiberImage(256, 256);
-                String meta = buildMeta(test.getWidth(), test.getHeight());
                 FiberSocketClient client = new FiberSocketClient(host, port, 2000, 120_000);
+                FiberSocketClient.PingResponse ping = client.ping();
+                boolean fire = ping == null || !Boolean.FALSE.equals(ping.fire);
+                String meta = buildMeta(test.getWidth(), test.getHeight(), fire);
                 FiberSocketClient.AnalyzeResponse resp = client.analyze(test, meta, null);
-                Platform.runLater(() -> report(qupath, resp));
+                Platform.runLater(() -> report(qupath, resp, fire));
             } catch (Exception ex) {
                 logger.warn("Fiber engine self-test could not reach the server", ex);
                 Platform.runLater(() -> Dialogs.showErrorMessage(NAME,
@@ -66,7 +68,7 @@ final class EngineSelfTest {
     }
 
     /** Turn the analyze response into a clear pass/fail verdict with remediation. */
-    private static void report(QuPathGUI qupath, FiberSocketClient.AnalyzeResponse resp) {
+    private static void report(QuPathGUI qupath, FiberSocketClient.AnalyzeResponse resp, boolean fire) {
         if (resp == null || !resp.ok) {
             String err = resp == null ? "no response" : (resp.error == null ? "unknown error" : resp.error);
             Dialogs.showErrorMessage(NAME, "The self-test analysis failed on the server:\n" + err);
@@ -96,9 +98,10 @@ final class EngineSelfTest {
 
         if (traced > 0) {
             Dialogs.showInfoNotification(NAME, String.format(
-                    "Fiber engine OK ✓%nbackend = real, traced %d fibers on the built-in test image."
+                    "Fiber engine OK ✓%nbackend = real, traced %d fibers on the built-in test image%s."
                     + "%nIf a real image still finds nothing, it's a settings issue — set the "
-                    + "Background threshold so the red mask outlines collagen, not noise.", traced));
+                    + "Background threshold so the violet mask outlines collagen, not noise.", traced,
+                    fire ? "" : " with the Flow tracer (FIRE is not installed on the fiber server)"));
             return;
         }
 
@@ -123,7 +126,7 @@ final class EngineSelfTest {
     }
 
     /** Minimal, permissive analyze request matched to the synthetic image. */
-    private static String buildMeta(int w, int h) {
+    private static String buildMeta(int w, int h, boolean fire) {
         JsonObject o = new JsonObject();
         // Background ~12, fibers ~235 in a 0-255 image: threshold at 90 separates them cleanly.
         o.addProperty("thresh_im2", 90);
@@ -146,6 +149,7 @@ final class EngineSelfTest {
         JsonObject meta = new JsonObject();
         meta.add("region", region);
         meta.addProperty("fiber_mode", 2);
+        meta.addProperty("tracer", fire ? "fire" : "flow");
         meta.addProperty("use_ct_reconstruction", false);
         meta.addProperty("has_mask", false);
         meta.addProperty("prescaled", true); // already a 0-255 gray image

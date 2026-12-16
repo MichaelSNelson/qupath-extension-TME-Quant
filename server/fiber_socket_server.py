@@ -92,6 +92,7 @@ import struct
 import sys
 import threading
 import traceback
+import copy as _copy_module
 from pathlib import Path
 
 # numpy / PIL are imported lazily (in main(), after the backend is pre-loaded) so
@@ -246,10 +247,63 @@ def _run_file_logging(log_dir, log_file):
 # back to a synthetic line detector so the socket round-trip and the QuPath
 # rendering path can still be exercised end-to-end.
 
-_PIPELINE = None          # curvealign_ctfire_mode_pipeline (DataFrame path)
 _FIRE = None              # fire_2d_angle (low-level, gives full polylines)
+_FIRE_OK = False          # FIRE (tme-quant + compiled fiber_backend) loaded
+_FIRE_ERROR = None        # why FIRE did not load, if it did not
 _DEFAULT_PARAMS = None    # DEFAULT_CTFIRE_PARAMS
 _BOUNDARY_COORDS = None   # extract_boundary_coords_from_mask
+# CT-FIRE default parameters, copied from tme-quant's pycurvelets.get_fire.DEFAULT_CTFIRE_PARAMS
+# (tme-quant 231e11a), for servers without tme-quant; the loaded copy replaces it when present.
+_FALLBACK_DEFAULT_PARAMS = {
+    "coefficient_percentile": 0.2,
+    "num_scales": 3,
+    "fiber_threshold": 0.5,
+    "widMAX": 20,
+    "widcon": {
+        "wid_mm": 1,
+        "wid_mp": 10,
+        "wid_sigma": 1,
+        "wid_max": 0,
+        "wid_opt": 1
+    },
+    "value": {
+        "sigma_im": 0,
+        "sigma_d": 0.3,
+        "dtype": "cityblock",
+        "thresh_im": [],
+        "thresh_im2": 5,
+        "thresh_Dxlink": 1.5,
+        "s_xlinkbox": 8,
+        "thresh_LMP": 0.2,
+        "thresh_LMPdist": 2,
+        "thresh_ext": 0.342,
+        "lam_dirdecay": 0.5,
+        "s_minstep": 2,
+        "s_maxstep": 6,
+        "thresh_dang_aextend": 0.9848,
+        "thresh_dang_L": 15,
+        "thresh_short_L": 15,
+        "s_fiberdir": 4,
+        "thresh_linkd": 15,
+        "thresh_linka": -0.866,
+        "thresh_flen": 15,
+        "thresh_numv": 3,
+        "scale": [
+            1.0,
+            1.0,
+            1.0
+        ],
+        "s_boundthick": 10,
+        "blist": 1,
+        "s_maxspace": 5,
+        "lambda": 0.01,
+        "ang_interval": 3
+    }
+}
+FIRE_NOT_INSTALLED = (
+    "FIRE is not installed on this fiber server, so the FIRE tracer and Suggest parameters "
+    "cannot run. Choose Flow or Centerline as the Tracer, or install FIRE (see the server "
+    "setup guide).")
 _BOUNDARY_ASSOC = None    # extract_tif_boundary
 _CLASSIFY_TACS = None     # classify_fiber_tacs
 _BACKEND = "synthetic"    # "real" once the pipeline imports
@@ -312,7 +366,8 @@ def _try_import_pipeline(repo_root: Path) -> bool:
 
     Returns True on success (sets module globals), False otherwise.
     """
-    global _PIPELINE, _FIRE, _DEFAULT_PARAMS, _BACKEND, _IMPORT_ERROR, _TACS_OK, _REPO_ROOT
+    global _FIRE, _FIRE_OK, _FIRE_ERROR, _DEFAULT_PARAMS, _BACKEND, _IMPORT_ERROR, _TACS_OK
+    global _REPO_ROOT
     global _BOUNDARY_COORDS, _BOUNDARY_ASSOC, _CLASSIFY_TACS
     _REPO_ROOT = repo_root
     # repo-level src/ (ctfire_py, pycurvelets) + package src/
@@ -363,17 +418,14 @@ def _try_import_pipeline(repo_root: Path) -> bool:
     except Exception as exc:  # noqa: BLE001
         logger.debug("Early fiber_backend pre-load failed (%s); will diagnose below.", exc)
 
-    # --- core (required for real fiber analysis) ---
+    # --- FIRE (optional): tme-quant's FIRE port and its compiled backend ---
     try:
-        from tme_quant.tme_analysis.pipelines.curvealign_ctfireMode_pipeline import (  # noqa: E501
-            curvealign_ctfire_mode_pipeline,
-        )
         from ctfire_py.fire_2d_angle import fire_2d_angle
         from pycurvelets.get_fire import DEFAULT_CTFIRE_PARAMS
 
         # fire_2d_angle imports the compiled backend with a try/except that
         # silently sets it to None. Verify it actually loaded -- otherwise the
-        # server would claim "real" and then fail every request. NOTE: the
+        # server would offer FIRE and then fail every FIRE request. NOTE: the
         # package attribute `ctfire_py.fire_2d_angle` is shadowed by the function
         # of the same name (ctfire_py/__init__ does `from .fire_2d_angle import
         # ...`), so fetch the real MODULE object from sys.modules.
@@ -398,13 +450,29 @@ def _try_import_pipeline(repo_root: Path) -> bool:
                 "compiled C++ fiber_backend did not load. Real error: " + real_err
             )
 
-        _PIPELINE = curvealign_ctfire_mode_pipeline
         _FIRE = fire_2d_angle
         _DEFAULT_PARAMS = DEFAULT_CTFIRE_PARAMS
+        _FIRE_OK = True
+        _FIRE_ERROR = None
+        logger.info("Loaded FIRE from %s", repo_root)
+    except Exception as exc:  # noqa: BLE001 - any import failure means no FIRE
+        _FIRE = None
+        _FIRE_OK = False
+        _FIRE_ERROR = f"{type(exc).__name__}: {exc}"
+        _DEFAULT_PARAMS = _copy_module.deepcopy(_FALLBACK_DEFAULT_PARAMS)
+        logger.warning("FIRE is not installed (%s). The Flow and Centerline tracers still work.",
+                       _FIRE_ERROR)
+        logger.debug("%s", traceback.format_exc())
+
+    # --- Flow and Centerline (required): numpy, scipy and scikit-image only ---
+    try:
+        import scipy.ndimage  # noqa: F401
+        import skimage.feature  # noqa: F401
+        import skimage.filters  # noqa: F401
+        import skimage.morphology  # noqa: F401
         _BACKEND = "real"
         _IMPORT_ERROR = None
-        logger.info("Loaded real FIRE pipeline from %s", repo_root)
-    except Exception as exc:  # noqa: BLE001 - want any import failure
+    except Exception as exc:  # noqa: BLE001
         _IMPORT_ERROR = f"{type(exc).__name__}: {exc}"
         logger.error("REAL BACKEND UNAVAILABLE -> synthetic fallback: %s", _IMPORT_ERROR)
         logger.debug("%s", traceback.format_exc())
@@ -425,7 +493,7 @@ def _try_import_pipeline(repo_root: Path) -> bool:
     except Exception as exc:  # noqa: BLE001
         _TACS_OK = False
         logger.warning(
-            "TACS classification unavailable (%s: %s) -- fiber detection still works.",
+            "TACS classification unavailable (%s: %s); it needs tme-quant. Fiber detection still works.",
             type(exc).__name__,
             exc,
         )
@@ -1671,6 +1739,9 @@ def gridsearch(image: np.ndarray, meta: dict) -> dict:
     """
     if _BACKEND != "real":
         return {"ok": False, "error": "real backend not loaded; cannot grid-search"}
+    if not _FIRE_OK:
+        return {"ok": False, "error": FIRE_NOT_INSTALLED, "error_code": "fire_not_installed",
+                "results": []}
 
     img = image
     if img.ndim == 3:
@@ -3124,11 +3195,16 @@ def run_analysis(image: np.ndarray, meta: dict, mask=None, exclude=None) -> dict
     """Dispatch to real or synthetic analysis and build the response dict."""
     h, w = image.shape[:2]
     stats = {}
+    tracer = str(meta.get("tracer", "fire") or "fire").lower()
+    if _BACKEND == "real" and tracer not in ("flow", "centerline") and not _FIRE_OK:
+        return {"ok": False, "backend": "real", "error": FIRE_NOT_INSTALLED,
+                "error_code": "fire_not_installed", "n_fibers": 0,
+                "image": {"width": int(w), "height": int(h)}, "region": meta.get("region"),
+                "fibers": []}
     if _BACKEND == "real":
         try:
             # FIRE keeps its own isolated-worker path (it needs the compiled backend and its
             # crash/retry semantics); only the pure-numpy tracers go to the pool.
-            tracer = str(meta.get("tracer", "fire") or "fire").lower()
             workers = _trace_worker_count(meta) if tracer in ("flow", "centerline") else 0
             if workers > 1:
                 fibers, wstats = _analyze_in_worker(image, meta, mask, exclude, workers)
@@ -3231,6 +3307,8 @@ def handle_client(conn: socket.socket, addr, shutdown_event: threading.Event) ->
                     "ok": True,
                     "backend": _BACKEND,
                     "tacs": _TACS_OK,
+                    "fire": _FIRE_OK,
+                    "fire_reason": _FIRE_ERROR,
                     "reason": _IMPORT_ERROR,
                 })
 
@@ -3443,7 +3521,7 @@ def main(argv=None) -> int:
         # The scientific-stack + FIRE import below takes ~30 s or longer, depending on hardware. Make it loud so users
         # don't fire analyses at a server that is still loading (it isn't listening yet).
         logger.info("=" * 68)
-        logger.info("PLEASE WAIT — loading the FIRE pipeline (~30 s or longer on first start, depending on hardware).")
+        logger.info("PLEASE WAIT — loading the fiber analysis libraries, and FIRE if installed (~30 s or longer on first start).")
         logger.info("The server is NOT ready and will REJECT analyses until you see the")
         logger.info("'Fiber socket server listening on ...' line below.")
         logger.info("=" * 68)
@@ -3462,7 +3540,7 @@ def main(argv=None) -> int:
     # If crash-isolation is requested, probe the worker now: confirm it can load
     # the compiled backend, log the REAL error if not, and fall back to in-process
     # so analysis still works either way.
-    if _USE_WORKER and _BACKEND == "real":
+    if _USE_WORKER and _BACKEND == "real" and _FIRE_OK:
         try:
             ok, err = _get_executor().submit(fire_worker.worker_probe).result(timeout=180)
             if ok:

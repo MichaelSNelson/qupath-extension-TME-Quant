@@ -108,6 +108,12 @@ public final class TMEQuantExtension implements QuPathExtension {
                 String backend = resp == null ? "?" : resp.backend;
                 StringBuilder msg = new StringBuilder(
                         String.format("Connected to %s:%d%nbackend = %s", host, port, backend));
+                if (resp != null && Boolean.FALSE.equals(resp.fire)) {
+                    msg.append("\nFIRE: not installed (the Flow and Centerline tracers work)");
+                    if (resp.fireReason != null) {
+                        msg.append("\nWhy: ").append(resp.fireReason);
+                    }
+                }
                 if (resp != null && "synthetic".equals(resp.backend) && resp.reason != null) {
                     msg.append("\n\nWARNING: running the SYNTHETIC fallback (FIRE params have no "
                             + "effect). Reason:\n").append(resp.reason);

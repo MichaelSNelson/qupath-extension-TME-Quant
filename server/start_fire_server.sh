@@ -13,11 +13,11 @@ PORT="${1:-5101}"
 
 if [[ "${MSYSTEM:-}" != "UCRT64" ]]; then
   echo "WARNING: not in the UCRT64 shell (MSYSTEM=${MSYSTEM:-unknown})."
-  echo "The real backend may not load; you'll get the synthetic fallback."
+  echo "FIRE may not load here; Flow and Centerline still work."
 fi
 if [[ ! -d "$REPO/src/ctfire_py" ]]; then
-  echo "ERROR: tme-quant repo not found at: $REPO  (set TMEQUANT_REPO to fix)"
-  exit 1
+  echo "Note: no tme-quant folder at $REPO, so FIRE is not available."
+  echo "      The Flow and Centerline tracers work. (Set TMEQUANT_REPO if it is elsewhere.)"
 fi
 
 source "$HERE/venv_common.sh"
